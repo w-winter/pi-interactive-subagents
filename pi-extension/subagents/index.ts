@@ -27,6 +27,7 @@ import { buildRunCommand, resolvePiCommand } from "./launch-command.ts";
 import { ParentRunObserver } from "./recovery.ts";
 import { cancelUnstarted, decodeRun, type RunRecord, type RunOutcome } from "./run-records.ts";
 import { isTabClosed } from "./orca.ts";
+import { interruptSubagent } from "./interrupt.ts";
 import {
   isMuxAvailable,
   muxSetupHint,
@@ -655,10 +656,9 @@ function resolveInterruptTarget(params: { id?: string; name?: string }):
 }
 
 function requestSubagentInterrupt(
-  running: RunningSubagent,
+  running: Extract<RunningSubagent, { control: "current" }>,
   sendEscapeKey: (surface: string) => void = sendEscape,
 ): { ok: true } | { error: string } {
-  if (running.control === "recovered") return { error: "Use the child's original pane to interrupt it; recovered runs have no terminal controls." };
   try {
     sendEscapeKey(running.surface);
     return { ok: true };
@@ -672,9 +672,10 @@ function requestSubagentInterrupt(
   }
 }
 
-function handleSubagentInterrupt(
+async function handleSubagentInterrupt(
   params: { id?: string; name?: string },
   sendEscapeKey: (surface: string) => void = sendEscape,
+  signal?: AbortSignal,
 ) {
   const resolved = resolveInterruptTarget(params);
   if ("error" in resolved) {
@@ -685,6 +686,10 @@ function handleSubagentInterrupt(
   }
 
   const running = resolved.running;
+  if (running.control === "recovered") {
+    const error = "Use the child's original pane to interrupt it; recovered runs have no terminal controls.";
+    return { content: [{ type: "text" as const, text: error }], details: { error }, isError: true };
+  }
   if (running.record.launch.kind === "claude") {
     return {
       content: [{
@@ -699,20 +704,27 @@ function handleSubagentInterrupt(
   const now = Date.now();
   observeRunningSubagent(running, now);
 
-  const interruption = requestSubagentInterrupt(running, sendEscapeKey);
-  if ("error" in interruption) {
+  try {
+    await interruptSubagent(running.record, () => {
+      const interruption = requestSubagentInterrupt(running, sendEscapeKey);
+      if ("error" in interruption) throw new Error(interruption.error);
+    }, signal);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     return {
-      content: [{ type: "text" as const, text: interruption.error }],
-      details: { error: interruption.error, id: running.record.id, name: running.record.name },
+      content: [{ type: "text" as const, text: message }],
+      details: { error: message, id: running.record.id, name: running.record.name },
+      isError: true,
     };
   }
 
-  running.statusState = forceStatusAfterInterrupt(running.statusState, now);
+  observeRunningSubagent(running);
+  running.statusState = forceStatusAfterInterrupt(running.statusState, Date.now());
   updateWidget();
 
   return {
-    content: [{ type: "text" as const, text: `Interrupt requested for subagent "${running.record.name}".` }],
-    details: { id: running.record.id, name: running.record.name, status: "interrupt_requested" },
+    content: [{ type: "text" as const, text: `Subagent "${running.record.name}" has stopped its turn. It is ready for follow-up instructions.` }],
+    details: { id: running.record.id, name: running.record.name, status: "interrupted" },
   };
 }
 
@@ -1343,20 +1355,18 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       name: "subagent_interrupt",
       label: "Interrupt Subagent",
       description:
-        "Send Escape to the active turn of a currently running Pi-backed subagent. " +
-        "The child pane, session, watcher, and running entry remain alive; this returns only a local acknowledgement " +
-        "and does not emit a subagent_result solely because of this request.",
+        "Interrupt a running Pi-backed subagent and wait for the child to confirm its turn has stopped. " +
+        "After success, follow-up instructions can be sent safely. The child session stays open. " +
+        "An unconfirmed interruption returns an error after 30 seconds; cancellation stops waiting, not the pending interrupt.",
       promptSnippet:
-        "Send Escape to the active turn of a currently running Pi-backed subagent. " +
-        "The child pane, session, watcher, and running entry remain alive; this returns only a local acknowledgement " +
-        "and does not emit a subagent_result solely because of this request.",
+        "Interrupt a Pi-backed subagent and wait until its turn stops before sending follow-up instructions.",
       parameters: Type.Object({
         id: Type.Optional(Type.String({ description: "Exact running subagent id" })),
         name: Type.Optional(Type.String({ description: "Exact running subagent display name" })),
       }),
 
-      async execute(_toolCallId, params) {
-        return handleSubagentInterrupt(params);
+      async execute(_toolCallId, params, signal) {
+        return handleSubagentInterrupt(params, sendEscape, signal);
       },
 
       renderCall(args, theme) {

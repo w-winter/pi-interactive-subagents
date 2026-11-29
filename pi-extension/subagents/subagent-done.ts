@@ -13,6 +13,7 @@ import { createSubagentActivityRecorder, type SubagentUIPromptKind } from "./act
 import { parseConversationProfile } from "./conversation-profile.ts";
 import { installSubagentModelGuard } from "./model-guard.ts";
 import { parseLaunchSettings, readLaunchSettings, type LaunchSettings } from "./launch-settings.ts";
+import { createInterruptReceiver } from "./interrupt.ts";
 
 // Pi 1.1 lifecycle events are absent from the pinned SDK typings.
 type SubagentExtensionAPI = Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "setActiveTools" | "appendEntry"> & {
@@ -102,6 +103,8 @@ export default function (pi: SubagentExtensionAPI) {
 
   let outcomeClaimed = false;
   let completedMessages: AgentEndEvent["messages"] = [];
+  let interruption: ReturnType<typeof createInterruptReceiver> | null = null;
+  let stopInterruptInput: (() => void) | null = null;
 
   function claimExit(context: Extract<RunContext, { cli: "pi" }>, payload: ChildExitSidecarPayload): Error | null {
     try {
@@ -134,6 +137,13 @@ export default function (pi: SubagentExtensionAPI) {
       pi.appendEntry("subagent-launch", { ...launchSettings, sessionId: ctx.sessionManager.getSessionId() });
     }
     recorder.sessionStart();
+    if (context && ctx.mode === "tui") {
+      interruption = createInterruptReceiver({ ...context, name: subagentName }, ctx);
+      stopInterruptInput = ctx.ui.onTerminalInput((data) => {
+        if (data === "\u001b" && interruption?.escape()) return { consume: true };
+        return undefined;
+      });
+    }
     const tools = pi.getAllTools();
     toolNames = tools.map((t) => t.name).sort();
     denied = launchSettings?.deniedTools.filter((name) => !pi.getActiveTools().includes(name)) ?? [];
@@ -179,6 +189,7 @@ export default function (pi: SubagentExtensionAPI) {
     }
 
     recorder.agentEndWaiting();
+    interruption?.settled();
   });
 
   pi.on("ui_prompt_start", (event) => {
@@ -230,6 +241,8 @@ export default function (pi: SubagentExtensionAPI) {
   });
 
   pi.on("session_shutdown", (event, ctx) => {
+    stopInterruptInput?.();
+    interruption = null;
     if (launchSettings) {
       pi.appendEntry("subagent-launch", {
         ...launchSettings, tools: pi.getActiveTools(), sessionId: ctx.sessionManager.getSessionId(),

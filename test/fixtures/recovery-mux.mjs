@@ -49,6 +49,9 @@ switch (args[1]) {
         console.log(JSON.stringify({ ok: false, result: {} }));
         process.exit(0);
       }
+    } else {
+      const actor = JSON.parse(readFileSync(actorFile, "utf8"));
+      writeFileSync(actor.inputPath, command + (args.includes("--enter") ? "\n" : ""));
     }
     result = { send: { accepted: true } };
     break;

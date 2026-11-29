@@ -264,7 +264,7 @@ subagent_interrupt({ id: "abcd1234" });
 subagent_interrupt({ name: "Scout" });
 ```
 
-This sends Escape to the child pane, cancelling the in-progress model turn. The subagent session stays alive — the pane, session file, and background polling all remain intact. After the interrupt, the widget immediately moves the child back to `waiting`, and stale pre-interrupt snapshots are ignored. If the child starts work later, newer snapshots return it to `active`; completion, failure, and `caller_ping` still flow through normally.
+The tool sends Escape to the child pane and returns once the child confirms that its turn has stopped, so a follow-up message sent afterwards reaches the idle child. The session stays open, and the widget shows the child as `waiting`. If the child does not confirm within 30 seconds, the tool returns an error. Check the child's pane before sending more work, or call the tool again to keep waiting.
 
 After restarting Pi or leaving and reopening the parent session, use the child's original pane for interruption and closure.
 

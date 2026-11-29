@@ -25,6 +25,8 @@ const TerminalActor = Type.Object({ pid: Type.Integer({ minimum: 1 }), runnerPid
 const CommonAck = Type.Object({ id: Type.String(), launchScriptFile: Type.String() });
 const Ack = Type.Object({ ...CommonAck.properties, sessionFile: Type.String() });
 const ProviderCall = Type.Object({ model: Type.String(), pid: Type.Integer({ minimum: 1 }) });
+const AbortedTurn = Type.Object({ type: Type.Literal("message"), timestamp: Type.String(),
+  message: Type.Object({ role: Type.Literal("assistant"), stopReason: Type.Literal("aborted") }) });
 
 function json<T extends import("@sinclair/typebox").TSchema>(path: string, schema: T): Static<T> {
   return Value.Decode(schema, JSON.parse(readFileSync(path, "utf8")));
@@ -350,7 +352,9 @@ test("recovered children expose no interrupt capability while normal reload reta
     assert.equal(await parent.prompt("/recovery-reload"), "handled");
     await parent.promptAndWait("CALL subagent_interrupt " + JSON.stringify({ id: ack.id }));
     const retained = (await parent.getEntries()).entries.findLast((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "subagent_interrupt");
-    assert.ok(retained); assert.match(JSON.stringify(retained), /Interrupt requested/);
+    assert.ok(retained); assert.match(JSON.stringify(retained), /has stopped its turn/);
+    const aborted = lines(ack.sessionFile).find((entry): entry is Static<typeof AbortedTurn> => Value.Check(AbortedTurn, entry));
+    assert.ok(aborted && Date.parse(aborted.timestamp) <= Date.parse(retained.timestamp), "interrupt must return only after the child records its aborted turn");
     const terminalCalls = lines(join(f.dir, "calls.jsonl"));
     assert.deepEqual(terminalCalls.filter((args) => Array.isArray(args) && args.includes("\u001b")),
       [["terminal", "send", "--terminal", "fixture-child-1", "--text", "\u001b", "--json"]]);
