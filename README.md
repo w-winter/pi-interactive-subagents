@@ -2,6 +2,8 @@
 
 Async subagents for [pi](https://github.com/badlogic/pi-mono) — spawn, orchestrate, and manage sub-agent sessions in multiplexer panes. **Fully non-blocking** — the main agent keeps working while subagents run in the background.
 
+This is a maintained fork of [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), which its author no longer develops. It adds Orca support, conversation profiles, file attachments, recovery of subagent runs after the parent restarts, and reports of child sessions blocked on a dialog, along with several fixes. Remove the upstream package before installing this one, because both register the same tools.
+
 https://github.com/user-attachments/assets/30adb156-cfb4-4c47-84ca-dd4aa80cba9f
 
 ## How It Works
@@ -26,7 +28,7 @@ subagent({ name: "Scout: DB", agent: "scout", task: "Map database schema" });
 ## Install
 
 ```bash
-pi install git:github.com/HazAT/pi-interactive-subagents
+pi install git:github.com/w-winter/pi-interactive-subagents
 ```
 
 Supported multiplexers:
