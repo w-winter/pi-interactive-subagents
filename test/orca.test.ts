@@ -702,7 +702,7 @@ describe("Named launch membership", () => {
 
 describe("Orca backend", () => {
   it("detects an Orca terminal without an explicit backend override", () => {
-    for (const key of ["PI_SUBAGENT_MUX", "CMUX_SOCKET_PATH", "TMUX", "ZELLIJ", "ZELLIJ_SESSION_NAME", "WEZTERM_UNIX_SOCKET"]) {
+    for (const key of ["PI_SUBAGENT_MUX", "CMUX_SOCKET_PATH", "TMUX", "ZELLIJ", "ZELLIJ_SESSION_NAME", "WEZTERM_UNIX_SOCKET", "REX_BLOCK"]) {
       delete process.env[key];
     }
     assert.equal(getMuxBackend(), "orca");

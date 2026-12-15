@@ -4,10 +4,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, statSync } 
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as orca from "./orca.ts";
+import * as rex from "./rex.ts";
 
 const execFileAsync = promisify(execFile);
 
-export type MuxBackend = "cmux" | "tmux" | "zellij" | "wezterm" | "orca";
+export type MuxBackend = "cmux" | "tmux" | "zellij" | "wezterm" | "rex" | "orca";
 
 const commandAvailability = new Map<string, boolean>();
 
@@ -44,7 +45,7 @@ function hasCommand(command: string): boolean {
 
 function muxPreference(): MuxBackend | null {
   const pref = (process.env.PI_SUBAGENT_MUX ?? "").trim().toLowerCase();
-  if (pref === "cmux" || pref === "tmux" || pref === "zellij" || pref === "wezterm" || pref === "orca") return pref;
+  if (pref === "cmux" || pref === "tmux" || pref === "zellij" || pref === "wezterm" || pref === "rex" || pref === "orca") return pref;
   return null;
 }
 
@@ -62,6 +63,10 @@ function isZellijRuntimeAvailable(): boolean {
 
 function isWezTermRuntimeAvailable(): boolean {
   return !!process.env.WEZTERM_UNIX_SOCKET && hasCommand("wezterm");
+}
+
+function isRexRuntimeAvailable(): boolean {
+  return !!process.env.REX_BLOCK && hasCommand("rex");
 }
 
 export function isCmuxAvailable(): boolean {
@@ -88,11 +93,13 @@ export function getMuxBackend(): MuxBackend | null {
   if (pref === "tmux") return isTmuxRuntimeAvailable() ? "tmux" : null;
   if (pref === "zellij") return isZellijRuntimeAvailable() ? "zellij" : null;
   if (pref === "wezterm") return isWezTermRuntimeAvailable() ? "wezterm" : null;
+  if (pref === "rex") return isRexRuntimeAvailable() ? "rex" : null;
 
   if (isCmuxRuntimeAvailable()) return "cmux";
   if (isTmuxRuntimeAvailable()) return "tmux";
   if (isZellijRuntimeAvailable()) return "zellij";
   if (isWezTermRuntimeAvailable()) return "wezterm";
+  if (isRexRuntimeAvailable()) return "rex";
   if (orcaAvailable) return "orca";
   return null;
 }
@@ -116,7 +123,8 @@ export function muxSetupHint(): string {
   if (pref === "wezterm") {
     return "Start pi inside WezTerm.";
   }
-  return "Start pi inside cmux (`cmux pi`), tmux (`tmux new -A -s pi 'pi'`), zellij (`zellij --session pi`, then run `pi`), WezTerm, or a local Orca terminal.";
+  if (pref === "rex") return "Start pi inside a Rex terminal.";
+  return "Start pi inside cmux (`cmux pi`), tmux (`tmux new -A -s pi 'pi'`), zellij (`zellij --session pi`, then run `pi`), WezTerm, Rex, or a local Orca terminal.";
 }
 
 function requireMuxBackend(): MuxBackend {
@@ -759,6 +767,7 @@ function createCmuxSplitSurface(
 export function createSurface(name: string): string {
   const backend = getMuxBackend();
   if (backend === "orca") return orca.createTab(name);
+  if (backend === "rex") return rex.createTab(name);
 
   if (backend === "cmux" && cmuxSubagentPane) {
     // Verify the pane still exists before adding a tab to it
@@ -825,6 +834,7 @@ export function createSurfaceSplit(
 ): string {
   const backend = requireMuxBackend();
   if (backend === "orca") throw new Error("Orca subagents use tabs, not splits. Use createSurface().");
+  if (backend === "rex") throw new Error("Rex subagents use tabs, not splits. Use createSurface().");
 
   if (backend === "cmux") {
     return createCmuxSplitSurface(name, direction, fromSurface).surface;
@@ -917,6 +927,7 @@ export function createSurfaceSplit(
 export function renameCurrentTab(title: string): void {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.renameTab(title);
+  if (backend === "rex") return rex.renameTab(title);
 
   if (backend === "cmux") {
     const surfaceId = process.env.CMUX_SURFACE_ID;
@@ -965,7 +976,7 @@ export function renameCurrentTab(title: string): void {
  */
 export function renameWorkspace(title: string): void {
   const backend = requireMuxBackend();
-  if (backend === "orca") return;
+  if (backend === "orca" || backend === "rex") return;
 
   if (backend === "cmux") {
     execSync(`cmux workspace-action --action rename --title ${shellEscape(title)}`, {
@@ -1020,6 +1031,7 @@ export function renameWorkspace(title: string): void {
 export function sendCommand(surface: string, command: string): void {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.sendCommand(surface, command);
+  if (backend === "rex") return rex.sendCommand(surface, command);
 
   if (backend === "cmux") {
     execSync(`cmux send --surface ${shellEscape(surface)} ${shellEscape(command + "\n")}`, {
@@ -1053,6 +1065,7 @@ export function sendCommand(surface: string, command: string): void {
 export function sendEscape(surface: string): void {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.sendEscape(surface);
+  if (backend === "rex") return rex.sendEscape(surface);
 
   if (backend === "cmux") {
     execFileSync("cmux", ["send", "--surface", surface, "\u001b"], { encoding: "utf8" });
@@ -1115,6 +1128,7 @@ export function sendLongCommand(
 export function readScreen(surface: string, lines = 50): string {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.readScreen(surface, lines);
+  if (backend === "rex") return rex.readScreen(surface, lines);
 
   if (backend === "cmux") {
     return execSync(`cmux read-screen --surface ${shellEscape(surface)} --lines ${lines}`, {
@@ -1159,6 +1173,7 @@ export function readScreen(surface: string, lines = 50): string {
 export async function readScreenAsync(surface: string, lines = 50): Promise<string> {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.readScreenAsync(surface, lines);
+  if (backend === "rex") return rex.readScreenAsync(surface, lines);
 
   if (backend === "cmux") {
     const { stdout } = await execFileAsync(
@@ -1203,6 +1218,7 @@ export async function readScreenAsync(surface: string, lines = 50): Promise<stri
 export function closeSurface(surface: string): void {
   const backend = requireMuxBackend();
   if (backend === "orca") return orca.closeTab(surface);
+  if (backend === "rex") return rex.closeTab(surface);
 
   if (backend === "cmux") {
     execSync(`cmux close-surface --surface ${shellEscape(surface)}`, {

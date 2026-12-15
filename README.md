@@ -2,7 +2,7 @@
 
 Async subagents for [pi](https://github.com/badlogic/pi-mono) — spawn, orchestrate, and manage sub-agent sessions in multiplexer panes. **Fully non-blocking** — the main agent keeps working while subagents run in the background.
 
-This is a maintained fork of [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), which its author no longer develops. It adds Orca support, conversation profiles, file attachments, recovery of subagent runs after the parent restarts, and reports of child sessions blocked on a dialog, along with several fixes. Remove the upstream package before installing this one, because both register the same tools.
+This is a maintained fork of [HazAT/pi-interactive-subagents](https://github.com/HazAT/pi-interactive-subagents), which its author no longer develops. It adds Orca and Rex support, conversation profiles, file attachments, recovery of subagent runs after the parent restarts, and reports of child sessions blocked on a dialog, along with several fixes. Remove the upstream package before installing this one, because both register the same tools.
 
 https://github.com/user-attachments/assets/30adb156-cfb4-4c47-84ca-dd4aa80cba9f
 
@@ -37,6 +37,7 @@ Supported multiplexers:
 - [tmux](https://github.com/tmux/tmux)
 - [zellij](https://zellij.dev)
 - [WezTerm](https://wezfurlong.org/wezterm/) (terminal emulator with built-in multiplexing)
+- [Rex](https://www.superlogical.com/rex/docs) (terminal with a built-in multiplexer)
 - [Orca](https://github.com/stablyai/orca) (AI orchestrator with built-in terminal multiplexing)
 
 Start pi inside one of them:
@@ -50,16 +51,20 @@ zellij --session pi   # then run: pi
 # or
 # just run pi inside WezTerm — no wrapper needed
 # or
+# just run pi inside a Rex terminal
+# or
 # open a local Orca worktree terminal, then run: pi
 ```
 
-Optional: set `PI_SUBAGENT_MUX=cmux|tmux|zellij|wezterm|orca` to force a specific backend.
+Optional: set `PI_SUBAGENT_MUX=cmux|tmux|zellij|wezterm|rex|orca` to force a specific backend.
 
 Pi-backed launches and resumes use the caller's Pi installation. For npm installations, the child runs with the parent's runtime executable and the CLI declared by that package. Standalone Bun builds and Node single-executable applications (SEA) relaunch their executable directly. Start the parent through the installed Pi CLI. Other file-backed entry points are rejected before a pane opens.
 
 [Orca](https://github.com/stablyai/orca) is an AI orchestrator with a built-in terminal multiplexer. It runs CLI coding agents in worktree-scoped terminal tabs and supports split terminal panes. When Pi runs in a local Orca worktree terminal, each subagent opens in a new background terminal tab in the same worktree without taking focus.
 
 Register Orca's bundled [`orca` CLI](https://www.onorca.dev/docs/cli/overview) under **Settings → General → Orca CLI**. Verify that `orca terminal read --help` lists `--screen`. To use another compatible Orca CLI executable, set `ORCA_CLI_COMMAND` to its command name or path.
+
+[Rex](https://www.superlogical.com/rex/docs) is a terminal whose sessions run on a local or remote Rex server. When Pi runs in a Rex terminal, each subagent opens in a new background tab in the same Rex session without taking focus. Rex adds its [`rex` CLI](https://www.superlogical.com/rex/docs/automate/cli) to the `PATH` of every terminal it opens and sets `REX_BLOCK` to the terminal's pane, which the extension uses to find the session. Closing a subagent's tab while it runs cancels the subagent.
 
 If your shell startup is slow and subagent commands sometimes get dropped before the prompt is ready, set `PI_SUBAGENT_SHELL_READY_DELAY_MS` to a higher value (defaults to `500`):
 
@@ -577,6 +582,7 @@ Every sub-agent session displays a compact tools widget showing available and de
   - [tmux](https://github.com/tmux/tmux)
   - [zellij](https://zellij.dev)
   - [WezTerm](https://wezfurlong.org/wezterm/)
+  - [Rex](https://www.superlogical.com/rex/docs) (terminal with a built-in multiplexer)
   - [Orca](https://github.com/stablyai/orca) (AI orchestrator with built-in terminal multiplexing)
 
 ```bash
@@ -588,13 +594,15 @@ zellij --session pi   # then run: pi
 # or
 # just run pi inside WezTerm
 # or
+# just run pi inside a Rex terminal
+# or
 # open a local Orca worktree terminal, then run: pi
 ```
 
 Optional backend override:
 
 ```bash
-export PI_SUBAGENT_MUX=cmux   # or tmux, zellij, wezterm, orca
+export PI_SUBAGENT_MUX=cmux   # or tmux, zellij, wezterm, rex, orca
 ```
 
 ---

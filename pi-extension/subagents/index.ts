@@ -27,6 +27,7 @@ import { buildRunCommand, resolvePiCommand } from "./launch-command.ts";
 import { ParentRunObserver } from "./recovery.ts";
 import { cancelUnstarted, decodeRun, type RunRecord, type RunOutcome } from "./run-records.ts";
 import { isTabClosed } from "./orca.ts";
+import { isClosed as isRexPaneClosed } from "./rex.ts";
 import { interruptSubagent } from "./interrupt.ts";
 import {
   isMuxAvailable,
@@ -1177,7 +1178,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       }
     },
     operatorClosed(running) {
-      return running.control === "current" && getMuxBackend() === "orca" ? () => isTabClosed(running.surface) : null;
+      if (running.control !== "current") return null;
+      const backend = getMuxBackend();
+      if (backend === "orca") return () => isTabClosed(running.surface);
+      if (backend === "rex") return () => isRexPaneClosed(running.surface);
+      return null;
     },
   });
   let ready: Promise<void> = Promise.resolve();
