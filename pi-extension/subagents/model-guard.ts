@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ExtensionRunner, SessionManager } from "@mariozechner/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
-import { readLaunchSettings, type LaunchSettings } from "./launch-settings.ts";
+import { readLaunchSettings, settingsForNewSession, type LaunchSettings } from "./launch-settings.ts";
 
 const GUARD_KEY = Symbol.for("pi-subagents/model-guard");
 const PromptSelection = Type.Object({
@@ -100,7 +100,7 @@ export function installSubagentModelGuard(initialLaunch: LaunchSettings | null):
       if (initialLaunch && (event.type === "session_start" || event.type === "session_tree")) {
         const sessionId = sessionManager.getSessionId();
         const saved = readLaunchSettings(sessionManager.getBranch(), sessionId);
-        launch = saved ?? { ...initialLaunch, cwd };
+        launch = saved ?? settingsForNewSession(initialLaunch, cwd, sessionManager.getSessionFile());
         overrides = new Map(Object.entries(saved?.toolOverrides ?? {}));
         actions.refreshTools();
         const selected = new Set(launch.tools ?? actions.getActiveTools());

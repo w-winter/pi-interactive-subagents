@@ -139,7 +139,7 @@ export default function (pi: SubagentExtensionAPI) {
     const tools = pi.getAllTools();
     toolNames = tools.map((t) => t.name).sort();
     const launchSettings = initialLaunch ? readLaunchSettings(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId()) : null;
-    parentEntryId = ctx.sessionManager.getHeader()?.parentSession ? launchSettings?.parentEntryId : undefined;
+    parentEntryId = launchSettings?.parentEntryId;
     denied = launchSettings?.deniedTools.filter((name) => !pi.getActiveTools().includes(name)) ?? [];
 
     renderWidget(ctx, null);

@@ -109,3 +109,58 @@ for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
     }
   });
 }
+
+test("sessions opened inside a linked child keep its tool restrictions but not its delegation entry", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pis-inner-session-")));
+  const sessions = join(dir, "sessions");
+  const session = join(sessions, "child.jsonl");
+  seedSubagentSessionFile({
+    mode: "lineage-only", parentSessionFile: join(sessions, "parent.jsonl"), childSessionFile: session, childCwd: dir,
+  });
+  const tools = ["read", "caller_ping", "subagent_done"];
+  const child = new RpcClient({
+    cliPath: "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", cwd: dir,
+    args: [
+      "--offline", "--no-extensions", "--no-skills", "--no-context-files", "--no-prompt-templates",
+      "--session-dir", sessions, "--session", session, "--model", "launch-audit/snapshot", "--thinking", "off",
+      "-e", join(root, "test/fixtures/launch-audit-provider.ts"), "-e", join(root, "pi-extension/subagents/subagent-done.ts"),
+    ],
+    env: {
+      PI_CODING_AGENT_DIR: dir, PI_SUBAGENT_RUN: JSON.stringify({ cli: "pi", runDir: dir, outputAfter: 0 }), PI_SUBAGENT_SESSION: session, PI_SUBAGENT_AUTO_EXIT: "0",
+      PI_SUBAGENT_ID: "inner-session-test", PI_SUBAGENT_ACTIVITY_FILE: "", PI_SUBAGENT_CONVERSATION_PROFILE: "",
+      PI_SUBAGENT_LAUNCH_SETTINGS: JSON.stringify({
+        cwd: dir, agentDir: dir, agent: "linked", parentEntryId: "ba5eba11", tools, deniedTools: [], systemPrompt: { mode: "none" },
+      }),
+    },
+  });
+  async function inspect() {
+    await child.promptAndWait("Report this session");
+    const text = await child.getLastAssistantText();
+    assert.ok(text);
+    const { sessionFile, sessionId } = await child.getState();
+    assert.ok(sessionFile);
+    const history = SessionManager.inMemory(dir, undefined, parseSessionEntries(readFileSync(sessionFile, "utf8")));
+    return { ...Value.Decode(Snapshot, JSON.parse(text)), sessionFile, saved: readLaunchSettings(history.getBranch(), sessionId) };
+  }
+  try {
+    await child.start();
+    const original = await inspect();
+    assert.match(original.systemPrompt, /atEntryId.*ba5eba11/);
+    assert.equal(original.saved?.parentEntryId, "ba5eba11");
+    const openings = {
+      clone: () => child.clone(), handover: () => child.newSession(session), new: () => child.newSession(),
+    };
+    for (const [name, open] of Object.entries(openings)) {
+      await open();
+      const inner = await inspect();
+      assert.notEqual(inner.sessionFile, session, name);
+      assert.doesNotMatch(inner.systemPrompt, /ba5eba11/, name);
+      assert.ok(inner.saved, name);
+      assert.equal(inner.saved.parentEntryId, undefined, name);
+      assert.deepEqual(inner.declaredTools, tools.toSorted(), name);
+    }
+  } finally {
+    await child.stop();
+    execFileSync("trash", [dir]);
+  }
+});

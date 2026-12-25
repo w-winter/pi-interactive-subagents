@@ -38,6 +38,16 @@ export function parseLaunchSettings(json: string): LaunchSettings {
   return settings;
 }
 
+/**
+ * Launch settings for a session with no saved record. A session the operator opens inside the child process, such as a
+ * clone or handover, keeps the restrictions but has a different parent, so the delegation entry does not apply to it.
+ */
+export function settingsForNewSession(launch: LaunchSettings, cwd: string, sessionFile: string | undefined): LaunchSettings {
+  if (sessionFile === process.env.PI_SUBAGENT_SESSION) return { ...launch, cwd };
+  const { parentEntryId: _parentEntryId, ...inherited } = launch;
+  return { ...inherited, cwd };
+}
+
 /** Read this session's latest selected-branch settings, excluding inherited parent settings. */
 export function readLaunchSettings(entries: readonly unknown[], sessionId: string): SavedLaunchSettings | null {
   for (let i = entries.length - 1; i >= 0; i--) {

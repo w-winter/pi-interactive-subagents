@@ -186,6 +186,32 @@ test("linked and forked siblings can locate the parent request through their own
   } finally { await f.cleanup(); }
 });
 
+test("the launch hands the parent entry only to ordinary linked children", async () => {
+  const f = await fixture();
+  try {
+    writeFileSync(join(f.dir, "hold-dispatch"), "held");
+    const agents = join(f.dir, "config/agents");
+    const marker = "---\nextension: pi-interactive-subagents\nsession-mode: lineage-only\n";
+    writeFileSync(join(agents, "linked.md"), marker + "---\nTest only.\n");
+    writeFileSync(join(agents, "tool-free.md"), marker + "profile: conversation\nsystem-prompt: replace\n---\nTest only.\n");
+    const parent = await f.open();
+    const disclosed: Record<string, boolean> = {};
+    for (const agent of [undefined, "tool-free", "fixture-claude", "linked"]) {
+      await parent.promptAndWait("CALL subagent " + JSON.stringify({
+        name: "Launch", task: "Return the fixture answer.", model: "recovery-test/child", cwd: f.dir, agent,
+      }));
+      const { entries } = await parent.getEntries();
+      const reply = entries.findLast((entry) => entry.type === "message" && entry.message.role === "toolResult");
+      assert.ok(reply && reply.type === "message" && reply.message.role === "toolResult");
+      const { launchScriptFile } = Value.Decode(CommonAck, reply.message.details);
+      const cutoff = entries.findLast((entry) => entry.type === "custom" && entry.customType === "subagent-run")?.parentId;
+      assert.ok(cutoff);
+      disclosed[agent ?? "standalone"] = readFileSync(launchScriptFile, "utf8").includes(cutoff);
+    }
+    assert.deepEqual(disclosed, { standalone: false, "tool-free": false, "fixture-claude": false, linked: true });
+  } finally { await f.cleanup(); }
+});
+
 test("native parent restart reconnects the same child, guards resume, and records its answer once", async () => {
   const f = await fixture();
   try {
