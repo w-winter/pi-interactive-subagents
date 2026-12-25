@@ -404,7 +404,9 @@ Choose how a subagent session starts:
 - `lineage-only` — fresh blank child session with `parentSession` linkage, but no copied turns from the caller
 - `fork` — linked child session seeded with the caller's prior conversation context
 
-`lineage-only` is useful when you want session discovery and fork lineage UX to show the relationship later, but you do **not** want the child to inherit the parent's turns.
+Choose `lineage-only` when you want `parentSession` linkage for session discovery or on-demand parent lookup with a blank initial context. In `lineage-only` and `fork` modes, Pi-backed children other than `profile: conversation` agents receive the parent entry ID at delegation in their system prompt. Reloading or resuming the child keeps that original ID.
+
+With [Session Ask](https://www.npmjs.com/package/pi-session-ask) installed, the child can pass the parent session path from Session Ask's fork hint or `session_lineage` as `sessionPath` and the delegation ID as `atEntryId`. For example, `session_intent({ sessionPath, atEntryId })` reads user messages through delegation even if the parent has since added turns or switched branches. Because `profile: conversation` agents run without tools (see [Conversation profile](#conversation-profile)), pass any needed context in `task` or `inputFiles`.
 
 `fork: true` on the tool call always forces the `fork` mode for that specific spawn. The optional iterate template uses this override.
 

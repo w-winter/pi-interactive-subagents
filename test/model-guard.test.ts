@@ -85,6 +85,8 @@ test("subagent selection survives extension setters; manual changes survive turn
       await checkState(resumed, "resume-startup", "sol", "off");
       await checkRequest(resumed, "resume-request", "sol", "off");
       const { entries } = await resumed.getEntries();
+      const prompts = entries.filter(e => e.type === "message" && e.message.role === "system");
+      assert.doesNotMatch(JSON.stringify(prompts), /atEntryId/);
       const rejections = entries.filter((e) => e.type === "custom" && e.customType === "subagent-selection-rejected");
       assert.ok(rejections.length > 0, "blocked overrides must be recorded");
       const artifacts = join(root, "test/artifacts/model-guard");

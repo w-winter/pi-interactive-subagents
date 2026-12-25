@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { ProjectTrustStore, RpcClient } from "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js";
+import { parseSessionEntries, ProjectTrustStore, RpcClient, SessionManager } from "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js";
+import { readLaunchSettings } from "../pi-extension/subagents/launch-settings.ts";
 import { decodeRun, readClaim, readOutcome } from "../pi-extension/subagents/run-records.ts";
 import { readSubagentActivityFile } from "../pi-extension/subagents/activity.ts";
 import { classifyStatus, createStatusState } from "../pi-extension/subagents/status.ts";
@@ -145,6 +146,45 @@ async function fixture(claudeInteractive = false, extraEnv: Record<string, strin
   }
   return { dir, parentFile, childRelease, parentRelease, providerCalls, open, launch, killParent, results, save, cleanup };
 }
+
+test("linked and forked siblings can locate the parent request through their own delegation entries", async () => {
+  const f = await fixture();
+  try {
+    writeFileSync(join(f.dir, "config/agents/linked.md"), "---\nextension: pi-interactive-subagents\nsession-mode: lineage-only\n---\nTest only.\n");
+    const parent = await f.open();
+    const request = "CALL recovery-siblings {}";
+    await parent.promptAndWait(request);
+    const { entries } = await parent.getEntries();
+    const launches = entries.filter(entry => entry.type === "custom" && entry.customType === "subagent-run");
+    assert.equal(launches.length, 2);
+    assert.equal(launches[1].parentId, launches[0].id);
+    await parent.promptAndWait("Later change of direction");
+    writeFileSync(f.childRelease, "release");
+    await observeUntil(async () => (await f.results(parent)).length === 2, "both children should finish");
+    const load = (file: string) => SessionManager.inMemory(f.dir, undefined, parseSessionEntries(readFileSync(file, "utf8")));
+    const receipts = launches.map(entry => {
+      assert.equal(entry.type, "custom");
+      const { launch } = decodeRun(entry.data);
+      assert.equal(launch.kind, "pi-fresh");
+      const child = load(launch.sessionFile);
+      const parentFile = child.getHeader()?.parentSession;
+      assert.equal(parentFile, f.parentFile);
+      const settings = readLaunchSettings(child.getBranch(), child.getSessionId());
+      const cutoff = settings?.parentEntryId;
+      assert.ok(cutoff);
+      assert.equal(cutoff, entry.parentId);
+      const prompt = child.getBranch().findLast(row => row.type === "message" && row.message.role === "system");
+      assert.ok(prompt && prompt.type === "message" && prompt.message.role === "system");
+      assert.match(JSON.stringify(prompt.message.sections), new RegExp("atEntryId.*" + cutoff));
+      const selected = load(parentFile).getBranch(cutoff);
+      const requests = selected.filter(row => row.type === "message" && row.message.role === "user");
+      assert.match(JSON.stringify(requests), /CALL recovery-siblings/);
+      assert.doesNotMatch(JSON.stringify(requests), /Later change/);
+      return { parentFile, cutoff, child: child.getSessionId() };
+    });
+    f.save("delegation", receipts);
+  } finally { await f.cleanup(); }
+});
 
 test("native parent restart reconnects the same child, guards resume, and records its answer once", async () => {
   const f = await fixture();

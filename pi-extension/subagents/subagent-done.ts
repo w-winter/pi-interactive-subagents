@@ -15,12 +15,13 @@ import { installSubagentModelGuard } from "./model-guard.ts";
 import { parseLaunchSettings, readLaunchSettings } from "./launch-settings.ts";
 import { createInterruptReceiver } from "./interrupt.ts";
 
-// Pi 1.1 lifecycle events are absent from the pinned SDK typings.
-type SubagentExtensionAPI = Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "appendEntry"> & {
+// The pinned SDK types lack Pi 1.1's lifecycle events and structured prompt options.
+type SubagentExtensionAPI = {
+  on(event: "before_agent_start", handler: (event: { systemPromptOptions: { sections: Record<string, string> } }) => void): void;
   on(event: "ui_prompt_start", handler: (event: { type: "ui_prompt_start"; kind: SubagentUIPromptKind; title?: string }, ctx: ExtensionContext) => void): void;
   on(event: "ui_prompt_end", handler: (event: { type: "ui_prompt_end" }, ctx: ExtensionContext) => void): void;
   on(event: "agent_settled", handler: (event: { type: "agent_settled"; aborted: boolean }, ctx: ExtensionContext) => void): void;
-};
+} & Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "appendEntry">;
 
 type ChildExitSidecarPayload =
   | { type: "done" }
@@ -35,6 +36,7 @@ export default function (pi: SubagentExtensionAPI) {
 
   let toolNames: string[] = [];
   let denied: string[] = [];
+  let parentEntryId: string | undefined;
   let expanded = false;
 
   // Read subagent identity from env vars (set by parent orchestrator)
@@ -137,6 +139,7 @@ export default function (pi: SubagentExtensionAPI) {
     const tools = pi.getAllTools();
     toolNames = tools.map((t) => t.name).sort();
     const launchSettings = initialLaunch ? readLaunchSettings(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId()) : null;
+    parentEntryId = ctx.sessionManager.getHeader()?.parentSession ? launchSettings?.parentEntryId : undefined;
     denied = launchSettings?.deniedTools.filter((name) => !pi.getActiveTools().includes(name)) ?? [];
 
     renderWidget(ctx, null);
@@ -146,8 +149,11 @@ export default function (pi: SubagentExtensionAPI) {
     recorder.input();
   });
 
-  pi.on("before_agent_start", () => {
+  pi.on("before_agent_start", (event) => {
     recorder.beforeAgentStart();
+    if (parentEntryId) {
+      event.systemPromptOptions.sections.subagent_delegation = `Parent at delegation: atEntryId=${parentEntryId}`;
+    }
   });
 
   pi.on("agent_start", () => {

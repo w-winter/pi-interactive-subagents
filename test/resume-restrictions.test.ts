@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { RpcClient } from "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js";
+import { parseSessionEntries, RpcClient, SessionManager } from "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
+import { readLaunchSettings } from "../pi-extension/subagents/launch-settings.ts";
+import { seedSubagentSessionFile } from "../pi-extension/subagents/session.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const Snapshot = Type.Object({
@@ -22,9 +24,14 @@ for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
     const sessions = join(dir, "sessions");
     mkdirSync(sessions);
     const session = join(sessions, "child.jsonl");
+    const linked = policy === "allowlist";
+    if (linked) seedSubagentSessionFile({
+      mode: "lineage-only", parentSessionFile: join(sessions, "parent.jsonl"), childSessionFile: session, childCwd: dir,
+    });
     const promptPath = join(dir, "role.md");
     writeFileSync(promptPath, "ORIGINAL_ROLE_INSTRUCTIONS");
     const launch = {
+      ...(linked && { parentEntryId: "ba5eba11" }),
       cwd: dir, agentDir: dir, agent: "restricted",
       tools: policy === "denylist" ? null : ["read", "caller_ping", "subagent_done"],
       deniedTools: ["subagent", "subagent_resume", "subagent_interrupt", "subagents_list", ...(policy === "denylist" ? ["edit", "write"] : [])],
@@ -50,13 +57,15 @@ for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
       },
     };
     const first = new RpcClient(options);
-    const resumed = new RpcClient(options);
+    let resumed: RpcClient | undefined;
     try {
       await first.start();
       await first.promptAndWait("Report initial tools");
       const initialText = await first.getLastAssistantText();
       assert.ok(initialText);
       const initial = Value.Decode(Snapshot, JSON.parse(initialText));
+      if (linked) assert.match(initial.systemPrompt, /atEntryId.*ba5eba11/);
+      else assert.doesNotMatch(initial.systemPrompt, /atEntryId/);
       const expected = ["read", "caller_ping", "subagent_done", ...(launch.tools ? [] : ["bash"])];
       assert.deepEqual(initial.declaredTools, expected.toSorted());
       assert.ok(initial.registeredTools.includes("write"));
@@ -70,10 +79,15 @@ for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
         const reloadedText = await first.getLastAssistantText();
         assert.ok(reloadedText);
         const reloaded = Value.Decode(Snapshot, JSON.parse(reloadedText));
+        if (linked) assert.match(reloaded.systemPrompt, /atEntryId.*ba5eba11/);
         assert.deepEqual(reloaded.declaredTools, [...expected, "write", "subagent"].toSorted());
         assert.equal(await first.prompt("/audit-quit"), "handled");
       }
       await first.stop();
+      const child = SessionManager.inMemory(dir, undefined, parseSessionEntries(readFileSync(session, "utf8")));
+      const saved = readLaunchSettings(child.getBranch(), child.getSessionId());
+      assert.ok(saved);
+      resumed = new RpcClient({ ...options, env: { ...options.env, PI_SUBAGENT_LAUNCH_SETTINGS: JSON.stringify(saved) } });
       await resumed.start();
       await resumed.promptAndWait("Report resumed tools");
       const restoredText = await resumed.getLastAssistantText();
@@ -85,10 +99,12 @@ for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
       writeFileSync(join(artifacts, `operator-${policy}-session.jsonl`), readFileSync(session));
       assert.deepEqual(restored.declaredTools, [...expected, "write", "subagent"].toSorted());
       assert.match(restored.systemPrompt, /ORIGINAL_ROLE_INSTRUCTIONS/);
+      if (linked) assert.match(restored.systemPrompt, /atEntryId.*ba5eba11/);
+      else assert.doesNotMatch(restored.systemPrompt, /atEntryId/);
       t.diagnostic(`Verification artifacts: ${artifacts}`);
     } finally {
       await first.stop();
-      await resumed.stop();
+      await resumed?.stop();
       execFileSync("trash", [dir]);
     }
   });

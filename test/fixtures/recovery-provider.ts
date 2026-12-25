@@ -27,6 +27,20 @@ export default function (pi: ExtensionAPI) {
     handler: (id, ctx) => ctx.navigateTree(id, { summarize: false }).then(() => {}) });
   pi.registerCommand("recovery-reload", { description: "Reload this isolated fixture", handler: (_args, ctx) => ctx.reload() });
   pi.registerTool({
+    name: "recovery-siblings", label: "Launch siblings", description: "Make two sequential nested launches in one turn.",
+    parameters: Type.Object({}),
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      for (const fork of [false, true]) {
+        const child = await ctx.executeTool("subagent", {
+          name: fork ? "Fork" : "Linked", agent: "linked", fork, task: "Return the fixture answer.",
+          model: "recovery-test/child", autoExit: true, interactive: true,
+        }, { signal });
+        if (child.isError) throw new Error(JSON.stringify(child.result.content));
+      }
+      return { content: [{ type: "text", text: "Launched both children" }], details: {} };
+    },
+  });
+  pi.registerTool({
     name: "recovery-dialog", label: "Recovery dialog", description: "Ask a private test confirmation",
     parameters: Type.Object({}),
     async execute(_id, _params, signal, onUpdate, ctx) {

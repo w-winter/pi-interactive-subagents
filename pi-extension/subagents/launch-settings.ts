@@ -5,6 +5,7 @@ import { Value } from "@sinclair/typebox/value";
 
 const LaunchSchema = Type.Object({
   cwd: Type.String(), agentDir: Type.String(), agent: Type.Union([Type.String(), Type.Null()]),
+  parentEntryId: Type.Optional(Type.String({ minLength: 1 })),
   tools: Type.Union([Type.Array(Type.String()), Type.Null()]), deniedTools: Type.Array(Type.String()),
   systemPrompt: Type.Union([
     Type.Object({ mode: Type.Literal("none") }),

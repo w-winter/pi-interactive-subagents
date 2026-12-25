@@ -816,15 +816,10 @@ function startWidgetRefresh() {
   (globalThis as any)[WIDGET_INTERVAL_KEY] = widgetInterval;
 }
 
-/**
- * Launch a subagent: creates the multiplexer pane, builds the command, and
- * sends it. Returns a RunningSubagent — does NOT poll.
- *
- * Call watchSubagent() on the returned object to observe completion.
- */
+/** Dispatch the child and leave completion tracking to the parent observer. */
 async function launchSubagent(
   params: typeof SubagentParams.static,
-  ctx: { sessionManager: { getSessionFile(): string | null; getSessionId(): string; getSessionDir(): string }; cwd: string },
+  ctx: Pick<ExtensionContext, "sessionManager" | "cwd">,
   options: { observer: ParentRunObserver<RunningSubagent>; surface?: string },
 ): Promise<RunningSubagent> {
   const startTime = Date.now();
@@ -852,6 +847,8 @@ async function launchSubagent(
   const sessionFile = ctx.sessionManager.getSessionFile();
   if (!sessionFile) throw new Error("No session file");
   const sessionId = ctx.sessionManager.getSessionId();
+  // Capture before waiting for a pane. A sibling launch can advance the parent in the meantime.
+  const parentEntryId = launchBehavior.seededSessionMode ? ctx.sessionManager.getLeafId() : null;
   const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), sessionId);
   const owner = { sessionId, sessionFile: realpathSync(sessionFile) };
   const runDir = join(artifactDir, "subagent-runs", id);
@@ -1007,6 +1004,7 @@ async function launchSubagent(
   const toolAllowlist = buildSubagentToolAllowlist(effectiveTools);
   const launchSettings: LaunchSettings | null = isConversation ? null : {
     cwd: targetCwdForSession, agentDir: effectiveAgentDir, agent: params.agent ?? null,
+    ...(parentEntryId && { parentEntryId }),
     tools: toolAllowlist ? toolAllowlist.split(",") : null, deniedTools: [...denySet], systemPrompt,
   };
 
