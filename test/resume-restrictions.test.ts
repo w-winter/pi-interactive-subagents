@@ -15,8 +15,9 @@ const Snapshot = Type.Object({
   systemPrompt: Type.String(), agentDir: Type.String(), cwd: Type.String(), pid: Type.Number(),
 });
 
-for (const abrupt of [false, true]) {
-  test(`operator tool broadening survives ${abrupt ? "abrupt termination" : "reload and quit"}`, async (t) => {
+for (const policy of ["allowlist", "denylist", "abrupt"] as const) {
+  test(`only operator changes widen the child's tool selection across resume (${policy})`, async (t) => {
+    const abrupt = policy === "abrupt";
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "pis-resume-tools-")));
     const sessions = join(dir, "sessions");
     mkdirSync(sessions);
@@ -25,8 +26,8 @@ for (const abrupt of [false, true]) {
     writeFileSync(promptPath, "ORIGINAL_ROLE_INSTRUCTIONS");
     const launch = {
       cwd: dir, agentDir: dir, agent: "restricted",
-      tools: ["read", "caller_ping", "subagent_done"],
-      deniedTools: ["subagent", "subagent_resume", "subagent_interrupt", "subagents_list"],
+      tools: policy === "denylist" ? null : ["read", "caller_ping", "subagent_done"],
+      deniedTools: ["subagent", "subagent_resume", "subagent_interrupt", "subagents_list", ...(policy === "denylist" ? ["edit", "write"] : [])],
       systemPrompt: { mode: "append", path: promptPath },
     };
     const options = {
@@ -56,7 +57,8 @@ for (const abrupt of [false, true]) {
       const initialText = await first.getLastAssistantText();
       assert.ok(initialText);
       const initial = Value.Decode(Snapshot, JSON.parse(initialText));
-      assert.deepEqual(initial.declaredTools, launch.tools.toSorted());
+      const expected = ["read", "caller_ping", "subagent_done", ...(launch.tools ? [] : ["bash"])];
+      assert.deepEqual(initial.declaredTools, expected.toSorted());
       assert.ok(initial.registeredTools.includes("write"));
       assert.ok(initial.registeredTools.includes("subagent"));
       assert.equal(await first.prompt("/audit-enable write,subagent"), "handled");
@@ -68,7 +70,7 @@ for (const abrupt of [false, true]) {
         const reloadedText = await first.getLastAssistantText();
         assert.ok(reloadedText);
         const reloaded = Value.Decode(Snapshot, JSON.parse(reloadedText));
-        assert.deepEqual(reloaded.declaredTools, [...launch.tools, "write", "subagent"].toSorted());
+        assert.deepEqual(reloaded.declaredTools, [...expected, "write", "subagent"].toSorted());
         assert.equal(await first.prompt("/audit-quit"), "handled");
       }
       await first.stop();
@@ -79,9 +81,9 @@ for (const abrupt of [false, true]) {
       const restored = Value.Decode(Snapshot, JSON.parse(restoredText));
       const artifacts = join(root, "test/artifacts/resume-restrictions");
       mkdirSync(artifacts, { recursive: true });
-      writeFileSync(join(artifacts, `operator-${abrupt ? "abrupt" : "orderly"}-receipt.json`), JSON.stringify({ initial, restored, paidRequests: 0 }, null, 2));
-      writeFileSync(join(artifacts, `operator-${abrupt ? "abrupt" : "orderly"}-session.jsonl`), readFileSync(session));
-      assert.deepEqual(restored.declaredTools, [...launch.tools, "write", "subagent"].toSorted());
+      writeFileSync(join(artifacts, `operator-${policy}-receipt.json`), JSON.stringify({ initial, restored, paidRequests: 0 }, null, 2));
+      writeFileSync(join(artifacts, `operator-${policy}-session.jsonl`), readFileSync(session));
+      assert.deepEqual(restored.declaredTools, [...expected, "write", "subagent"].toSorted());
       assert.match(restored.systemPrompt, /ORIGINAL_ROLE_INSTRUCTIONS/);
       t.diagnostic(`Verification artifacts: ${artifacts}`);
     } finally {

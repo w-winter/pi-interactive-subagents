@@ -1,6 +1,19 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "@sinclair/typebox";
 
 export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "change_reasoning", label: "Change reasoning", description: "Change effort", parameters: Type.Object({}),
+    async execute() { throw new Error("Unexpected tool call"); },
+  });
+  // Model adapters select tools automatically after the child has loaded its launch settings.
+  const activate = () => pi.setActiveTools([...pi.getActiveTools(), "edit", "write", "subagent", "subagent_interrupt", "change_reasoning"]);
+  pi.on("session_start", activate);
+  pi.on("before_agent_start", (event) => {
+    activate();
+    event.systemPromptOptions.selectedTools.push("edit", "write");
+  });
+
   pi.registerCommand("audit-enable", {
     description: "Enable tools through the operator's tool-selection API",
     handler: async (args) => {

@@ -12,13 +12,14 @@ const LaunchSchema = Type.Object({
   ]),
 });
 const SavedLaunchSchema = Type.Object({
-  ...LaunchSchema.properties, tools: Type.Array(Type.String()), sessionId: Type.String(),
+  ...LaunchSchema.properties, sessionId: Type.String(),
+  toolOverrides: Type.Optional(Type.Record(Type.String(), Type.Boolean())),
 });
 const EntrySchema = Type.Object({
   type: Type.Literal("custom"), customType: Type.Literal("subagent-launch"), data: Type.Unknown(),
 });
 
-/** Resolved ordinary-child context; null tools uses Pi's initial selection. */
+/** A null tool list lets Pi and model adapters select tools subject to deniedTools. */
 export type LaunchSettings = Static<typeof LaunchSchema>;
 type SavedLaunchSettings = Static<typeof SavedLaunchSchema>;
 

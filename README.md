@@ -294,7 +294,7 @@ The `caller_ping` tool lets a subagent request help from its parent agent. When 
 
 Results use the session's selected conversation branch. For resumed children, the returned answer must have been added after resume; if the selected branch has no new answer, the parent receives the exit status instead.
 
-For ordinary Pi-backed children, `subagent_resume` restores the recorded working directory, directory for agent configuration, file containing role instructions, and active tool selection. The operator's later tool selection takes precedence over the definition's initial selection. Keep the original directories and any generated system-prompt file available; missing required resources cause an error before a pane opens.
+For ordinary Pi-backed children, `subagent_resume` restores the working directory, agent configuration directory, file with role instructions, and [tool settings](#tool-access-control) recorded on the selected branch. Keep the original directories and any generated system-prompt file available. If a required resource is missing, the command reports an error before opening a pane.
 
 **Interaction flow:**
 1. Child calls `caller_ping({ message: "Not sure which schema to use" })`
@@ -382,11 +382,11 @@ Use YAML scalar values for the fields below. Null values, arrays, and mappings p
 | `thinking`    | string  | Explicit thinking level, including `off`; passed through `--thinking` so it overrides a model suffix |
 | `system-prompt` | string | `append` adds the definition body to the system prompt; `replace` replaces the default preamble. Context files and appendices are separate resources. |
 | `profile` | string | `conversation` runs a fresh, tool-free Pi session with only the supplied role instructions and input |
-| `tools` | string | Initial comma-separated tool selection for Pi-backed sessions; completion controls are included |
+| `tools` | string | Comma-separated list of allowed tools for Pi-backed sessions. PIS adds `caller_ping` and `subagent_done`. |
 | `skills`      | string  | Comma-separated skill names to auto-load                                                                                                                                                                                                                                    |
 | `session-mode` | string | Default child-session mode: `standalone`, `lineage-only`, or `fork` |
-| `spawning` | boolean | Set `false` to disable all subagent lifecycle tools initially |
-| `deny-tools` | string | Comma-separated tool names to disable initially |
+| `spawning` | boolean | Set `false` to disable all subagent lifecycle tools |
+| `deny-tools` | string | Comma-separated tool names to disable |
 | `auto-exit`   | boolean | Pi-backed sessions: exit after Pi settles and deliver the result automatically. Overridden by the tool's `autoExit` argument. Interrupted turns stay open. Also determines the derived `interactive` default. |
 | `interactive` | boolean | derived        | Override whether blocked/stall/recovery transitions wake the parent session. Defaults to the inverse of `auto-exit`: autonomous agents (`auto-exit: true`) are non-interactive and receive status notifications; agents without `auto-exit` are interactive and stay quiet. Explicit values take precedence. |
 | `cwd`         | string  | Default working directory (absolute or relative to project root)                                                                                                                                                                                                            |
@@ -490,13 +490,15 @@ subagent({ name: "Scout", agent: "scout", interactive: true, task: "..." });
 
 ## Tool Access Control
 
-By default, every sub-agent can spawn further sub-agents. Control this with frontmatter:
+Pi-backed children use Pi's default tools unless you specify `tools`. For example, `tools: bash, read, grep` limits the child to those tools plus `caller_ping` and `subagent_done`. The `deny-tools` and `spawning` settings take precedence over that list. Automatic tool selection, including during a model switch, respects these limits.
 
-For Pi-backed children, these fields choose the initial active tools. The operator can enable or disable tools within the child session using a tool-selection control provided by an extension. PIS saves those selections immediately and restores them on resume. The active selection is also saved when the child quits or reloads.
+If another extension provides a command to enable or disable tools, you can use it in the child session to override the launch settings. PIS saves each change on the current branch and restores it when you reload or resume the session.
+
+PIS excludes any extension tool named `change_reasoning`. Use `/thinking` to change the child's reasoning effort.
 
 ### `spawning: false`
 
-Initially disables all subagent lifecycle tools (`subagent`, `subagent_interrupt`, `subagents_list`, `subagent_resume`):
+By default, children can spawn other agents. Set `spawning: false` to disable `subagent`, `subagent_interrupt`, `subagents_list` and `subagent_resume`:
 
 ```yaml
 ---
@@ -507,7 +509,7 @@ spawning: false
 
 ### `deny-tools`
 
-Fine-grained control over individual extension tools:
+List each tool by its registered name. For example, `deny-tools: edit,write` disables Pi's built-in file editors. If an extension provides another editor, add its tool name too. A child with shell access can still modify files.
 
 ```yaml
 ---

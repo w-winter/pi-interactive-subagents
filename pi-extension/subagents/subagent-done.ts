@@ -12,11 +12,11 @@ import { findLastAssistantMessage, getBranchEntries, findLatestAssistantError, t
 import { createSubagentActivityRecorder, type SubagentUIPromptKind } from "./activity.ts";
 import { parseConversationProfile } from "./conversation-profile.ts";
 import { installSubagentModelGuard } from "./model-guard.ts";
-import { parseLaunchSettings, readLaunchSettings, type LaunchSettings } from "./launch-settings.ts";
+import { parseLaunchSettings, readLaunchSettings } from "./launch-settings.ts";
 import { createInterruptReceiver } from "./interrupt.ts";
 
 // Pi 1.1 lifecycle events are absent from the pinned SDK typings.
-type SubagentExtensionAPI = Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "setActiveTools" | "appendEntry"> & {
+type SubagentExtensionAPI = Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "appendEntry"> & {
   on(event: "ui_prompt_start", handler: (event: { type: "ui_prompt_start"; kind: SubagentUIPromptKind; title?: string }, ctx: ExtensionContext) => void): void;
   on(event: "ui_prompt_end", handler: (event: { type: "ui_prompt_end" }, ctx: ExtensionContext) => void): void;
   on(event: "agent_settled", handler: (event: { type: "agent_settled"; aborted: boolean }, ctx: ExtensionContext) => void): void;
@@ -32,7 +32,6 @@ export default function (pi: SubagentExtensionAPI) {
   const managed = readRunContext();
   if (managed && managed.cli !== "pi") throw new Error("Pi child extension requires a Pi run context");
   const context = managed;
-  if (process.env.PI_SUBAGENT_SESSION) installSubagentModelGuard();
 
   let toolNames: string[] = [];
   let denied: string[] = [];
@@ -43,7 +42,7 @@ export default function (pi: SubagentExtensionAPI) {
   const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
   const launchJson = process.env.PI_SUBAGENT_LAUNCH_SETTINGS;
   const initialLaunch = launchJson ? parseLaunchSettings(launchJson) : null;
-  let launchSettings: LaunchSettings | null = null;
+  if (process.env.PI_SUBAGENT_SESSION) installSubagentModelGuard(initialLaunch);
   const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
   const recorder = createSubagentActivityRecorder({
     runningChildId: process.env.PI_SUBAGENT_ID,
@@ -127,15 +126,6 @@ export default function (pi: SubagentExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     const profileJson = process.env.PI_SUBAGENT_CONVERSATION_PROFILE;
     if (profileJson) pi.appendEntry("subagent-conversation", parseConversationProfile(profileJson));
-    const saved = initialLaunch ? readLaunchSettings(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId()) : null;
-    const settings = saved ?? initialLaunch;
-    if (settings) {
-      if (!saved) {
-        pi.setActiveTools((settings.tools ?? pi.getActiveTools()).filter((name) => !settings.deniedTools.includes(name)));
-      }
-      launchSettings = { ...settings, cwd: ctx.cwd, tools: pi.getActiveTools() };
-      pi.appendEntry("subagent-launch", { ...launchSettings, sessionId: ctx.sessionManager.getSessionId() });
-    }
     recorder.sessionStart();
     if (context && ctx.mode === "tui") {
       interruption = createInterruptReceiver({ ...context, name: subagentName }, ctx);
@@ -146,6 +136,7 @@ export default function (pi: SubagentExtensionAPI) {
     }
     const tools = pi.getAllTools();
     toolNames = tools.map((t) => t.name).sort();
+    const launchSettings = initialLaunch ? readLaunchSettings(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId()) : null;
     denied = launchSettings?.deniedTools.filter((name) => !pi.getActiveTools().includes(name)) ?? [];
 
     renderWidget(ctx, null);
@@ -240,14 +231,9 @@ export default function (pi: SubagentExtensionAPI) {
     recorder.toolExecutionEnd((event as any).toolCallId, (event as any).toolName);
   });
 
-  pi.on("session_shutdown", (event, ctx) => {
+  pi.on("session_shutdown", (event) => {
     stopInterruptInput?.();
     interruption = null;
-    if (launchSettings) {
-      pi.appendEntry("subagent-launch", {
-        ...launchSettings, tools: pi.getActiveTools(), sessionId: ctx.sessionManager.getSessionId(),
-      });
-    }
     const reason = (event as any).reason;
     recorder.sessionShutdown(reason);
 
