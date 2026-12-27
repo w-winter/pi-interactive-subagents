@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ExtensionRunner, SessionManager } from "@mariozechner/pi-coding-agent";
+import { getKeybindings, matchesKey } from "@mariozechner/pi-tui";
 import { Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { readLaunchSettings, settingsForNewSession, type LaunchSettings } from "./launch-settings.ts";
@@ -20,6 +21,8 @@ export function installSubagentModelGuard(initialLaunch: LaunchSettings | null):
     let launch = initialLaunch;
     let overrides = new Map<string, boolean>();
     const inCommand = new AsyncLocalStorage<boolean>();
+    let cyclingThinking = false;
+    let stopListening: (() => void) | undefined;
 
     function allowed(name: string): boolean {
       if (!launch) return true;
@@ -54,6 +57,11 @@ export function installSubagentModelGuard(initialLaunch: LaunchSettings | null):
         reject("model", selected ? `${selected.provider}/${selected.id}` : null, `${model.provider}/${model.id}`);
       },
       setThinkingLevel(level) {
+        if (cyclingThinking) {
+          cyclingThinking = false;
+          actions.setThinkingLevel(level);
+          return;
+        }
         const selected = actions.getThinkingLevel();
         if (level !== selected) reject("thinking", selected, level);
       },
@@ -82,7 +90,8 @@ export function installSubagentModelGuard(initialLaunch: LaunchSettings | null):
     this.getCommand = (name) => {
       const resolved = getCommand(name);
       if (!resolved) return undefined;
-      return { ...resolved, handler: (args, ctx) => inCommand.run(true, resolved.handler, args, ctx) };
+      // Automatic activation of sleep must respect the child's tool restrictions.
+      return { ...resolved, handler: (args, ctx) => inCommand.run(name !== "persistent", resolved.handler, args, ctx) };
     };
 
     // Pi also accepts tool changes directly in the prompt options, bypassing setActiveTools.
@@ -97,6 +106,16 @@ export function installSubagentModelGuard(initialLaunch: LaunchSettings | null):
 
     const emit = this.emit.bind(this);
     this.emit = async (event) => {
+      if (event.type === "session_start") {
+        stopListening = this.createContext().ui.onTerminalInput(data => {
+          if (!getKeybindings().matches(data, "app.thinking.cycle") && !matchesKey(data, "shift+alt+tab")) return undefined;
+          // Pi delivers this key to the editor synchronously, before any async extension work.
+          cyclingThinking = true;
+          queueMicrotask(() => { cyclingThinking = false; });
+          return undefined;
+        });
+      }
+      if (event.type === "session_shutdown") stopListening?.();
       if (initialLaunch && (event.type === "session_start" || event.type === "session_tree")) {
         const sessionId = sessionManager.getSessionId();
         const saved = readLaunchSettings(sessionManager.getBranch(), sessionId);

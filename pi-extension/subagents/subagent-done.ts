@@ -7,6 +7,7 @@ import type { AgentEndEvent, ExtensionAPI, ExtensionContext } from "@mariozechne
 import { Box, Text } from "@mariozechner/pi-tui";
 import { Type } from "@sinclair/typebox";
 import { existsSync } from "node:fs";
+import { restoreAstraGuard, setPersistent } from "./astra-persistent.ts";
 import { publishOutcome, readRunContext, type RunOutcome, type RunContext } from "./run-records.ts";
 import { findLastAssistantMessage, getBranchEntries, findLatestAssistantError, type SubagentErrorInfo } from "./session.ts";
 import { createSubagentActivityRecorder, type SubagentUIPromptKind } from "./activity.ts";
@@ -21,7 +22,8 @@ type SubagentExtensionAPI = {
   on(event: "ui_prompt_start", handler: (event: { type: "ui_prompt_start"; kind: SubagentUIPromptKind; title?: string }, ctx: ExtensionContext) => void): void;
   on(event: "ui_prompt_end", handler: (event: { type: "ui_prompt_end" }, ctx: ExtensionContext) => void): void;
   on(event: "agent_settled", handler: (event: { type: "agent_settled"; aborted: boolean }, ctx: ExtensionContext) => void): void;
-} & Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "appendEntry">;
+  sendUserMessage(content: string, options: { expandPromptTemplates: boolean }): void;
+} & Pick<ExtensionAPI, "on" | "registerTool" | "registerShortcut" | "getAllTools" | "getActiveTools" | "appendEntry" | "registerFlag" | "getFlag" | "events" | "getCommands">;
 
 type ChildExitSidecarPayload =
   | { type: "done" }
@@ -44,6 +46,11 @@ export default function (pi: SubagentExtensionAPI) {
   const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
   const launchJson = process.env.PI_SUBAGENT_LAUNCH_SETTINGS;
   const initialLaunch = launchJson ? parseLaunchSettings(launchJson) : null;
+  if (initialLaunch) {
+    pi.registerFlag("subagent-persistent", { type: "boolean", description: "Start the Astra child in Persistent mode" });
+    restoreAstraGuard(pi);
+  }
+  let startPersistent = false;
   if (process.env.PI_SUBAGENT_SESSION) installSubagentModelGuard(initialLaunch);
   const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
   const recorder = createSubagentActivityRecorder({
@@ -125,7 +132,8 @@ export default function (pi: SubagentExtensionAPI) {
   }
 
   // Show widget + status bar on session start
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", (event, ctx) => {
+    startPersistent = !!initialLaunch && event.reason === "startup" && pi.getFlag("subagent-persistent") === true;
     const profileJson = process.env.PI_SUBAGENT_CONVERSATION_PROFILE;
     if (profileJson) pi.appendEntry("subagent-conversation", parseConversationProfile(profileJson));
     recorder.sessionStart();
@@ -145,7 +153,19 @@ export default function (pi: SubagentExtensionAPI) {
     renderWidget(ctx, null);
   });
 
-  pi.on("input", () => {
+  pi.on("input", (_event, ctx) => {
+    if (startPersistent && context) {
+      try {
+        setPersistent(pi, ctx, "astra");
+        startPersistent = false;
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const failure = claimExit(context, { type: "error", errorMessage, stopReason: "error" });
+        ctx.ui.notify(failure?.message ?? errorMessage, "error");
+        ctx.shutdown();
+        return { action: "handled" };
+      }
+    }
     recorder.input();
   });
 

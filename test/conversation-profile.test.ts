@@ -33,6 +33,13 @@ test("explicit thinking off overrides a model suffix and also works with the def
   assert.deepEqual(buildModelArgs(undefined, "off"), ["--thinking", "off"]);
 });
 
+test("Persistent is a Pi child mode, never a native --thinking argument", () => {
+  const model = "openai-codex/gpt-6.3-astra";
+  assert.deepEqual(buildModelArgs(model, "persistent"), ["--subagent-persistent", "--model", model]);
+  assert.throws(() => buildModelArgs("other/gpt-6.3-astra", "persistent"), /openai-codex\/gpt-6\.3-astra/);
+  assert.throws(() => conversationArgs({ ...profile, model, thinking: "persistent" }), /conversation/i);
+});
+
 test("input files become CLI attachments rather than path references in the task", () => {
   assert.deepEqual(__test__.buildPiPromptArgs({
     taskDelivery: "artifact", taskArg: "@/tmp/task.md", inputFiles: ["/tmp/context with spaces.md"],

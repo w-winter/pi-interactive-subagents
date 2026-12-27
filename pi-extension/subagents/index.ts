@@ -105,7 +105,7 @@ const SubagentParams = Type.Object({
     Type.String({ description: "Appended to system prompt (role instructions)" }),
   ),
   model: Type.Optional(Type.String({ description: "Model override (overrides agent default)" })),
-  thinking: Type.Optional(Type.String({ description: "Thinking level override (overrides agent default, including off)" })),
+  thinking: Type.Optional(Type.String({ description: "Override the agent's thinking level. Use persistent only with openai-codex/gpt-6.3-astra." })),
   skills: Type.Optional(
     Type.String({ description: "Comma-separated skills (overrides agent default)" }),
   ),
@@ -836,6 +836,7 @@ async function launchSubagent(
   const effectiveAutoExit = resolveEffectiveAutoExit(params, agentDefs);
   const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
   const isConversation = agentDefs?.profile === "conversation";
+  const modelArgs = buildModelArgs(effectiveModel, effectiveThinking, agentDefs?.cli === "claude" ? "claude" : agentDefs?.profile);
   const launchBehavior = resolveLaunchBehavior(params, agentDefs);
   if (isConversation && (!effectiveModel || effectiveSkills || effectiveTools ||
       launchBehavior.inheritsConversationContext || agentDefs.cli === "claude")) {
@@ -970,7 +971,7 @@ async function launchSubagent(
   const subagentDonePath = join(SUBAGENTS_DIR, "subagent-done.ts");
   parts.push("-e", shellEscape(subagentDonePath));
 
-  if (!isConversation) parts.push(...buildModelArgs(effectiveModel, effectiveThinking).map(shellEscape));
+  if (!isConversation) parts.push(...modelArgs.map(shellEscape));
   let conversationProfile: ConversationProfile | null = null;
   let systemPrompt: LaunchSettings["systemPrompt"] = { mode: "none" };
 

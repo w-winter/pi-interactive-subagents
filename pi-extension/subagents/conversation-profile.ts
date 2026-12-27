@@ -36,7 +36,13 @@ export function readConversationProfile(entries: readonly unknown[]): Conversati
   return null;
 }
 
-export function buildModelArgs(model: string | undefined, thinking: string | undefined): string[] {
+export function buildModelArgs(model: string | undefined, thinking: string | undefined, profile: "pi" | "conversation" | "claude" = "pi"): string[] {
+  if (thinking === "persistent") {
+    if (profile !== "pi") throw new Error(`The ${profile} profile cannot run Codex Persistent mode`);
+    if (model !== "openai-codex/gpt-6.3-astra") throw new Error("thinking: persistent requires model: openai-codex/gpt-6.3-astra");
+    // A trailing extension flag would consume the first positional prompt as its value.
+    return ["--subagent-persistent", "--model", model];
+  }
   return [...(model ? ["--model", model] : []), ...(thinking ? ["--thinking", thinking] : [])];
 }
 
@@ -44,7 +50,7 @@ export function conversationArgs(profile: ConversationProfile): string[] {
   return [
     "--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files",
     "--system-prompt", profile.systemPromptPath, "--append-system-prompt", "",
-    ...buildModelArgs(profile.model, profile.thinking ?? undefined),
+    ...buildModelArgs(profile.model, profile.thinking ?? undefined, "conversation"),
   ];
 }
 

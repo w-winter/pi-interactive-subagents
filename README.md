@@ -220,7 +220,7 @@ subagent({ name: "Designer", agent: "game-designer", cwd: "agents/game-designer"
 | `autoExit`             | boolean | derived        | Pi-backed sessions: override the definition's `auto-exit`; defaults to `false` for bare launches. Set `true` to exit and deliver the result after Pi settles. |
 | `interactive`          | boolean | derived        | Suppress blocked/stall/recovery notifications when `true`. Defaults to the definition's `interactive` field, otherwise the inverse of effective `autoExit`. Controls notifications, not exit. |
 | `model`                | string  | —              | Override agent's default model                                                                    |
-| `thinking`             | string  | omitted        | Override agent's default thinking level, including `off` |
+| `thinking`             | string  | omitted        | Override agent's default thinking level, including `off`. Use [`persistent`](#persistent-mode-on-codex-astra) with `openai-codex/gpt-6.3-astra` |
 | `systemPrompt`         | string  | —              | Append to system prompt                                                                           |
 | `skills`               | string  | —              | Comma-separated skill names                                                                       |
 | `tools`                | string  | —              | Comma-separated tool names                                                                        |
@@ -258,6 +258,19 @@ The guard applies to Pi's extension setter API. Extensions execute inside the Pi
 Run `npm run test:model-guard` to test the installed Pi at `/opt/homebrew/bin/pi` with a local fake provider. The test checks startup, model requests, manual changes, reload, and resume. It writes a receipt and session transcript to `test/artifacts/model-guard/`.
 
 The live integration suite uses `PI_TEST_MODEL` for parent sessions and generated child definitions, with `anthropic/claude-haiku-4-5` as the default. Set it before running `npm run test:integration` to choose another model. These tests make model calls and create terminals; `npm test` uses fake providers and CLI executables.
+
+### Persistent mode on Codex Astra
+
+With the optional [Pi Codex Provider](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/pi/extensions/codex-provider) installed, a child can run `openai-codex/gpt-6.3-astra` in [Persistent mode](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/pi/extensions/codex-provider#persistent-mode). Set these fields in its agent definition, or pass the same values as the `model` and `thinking` tool arguments:
+
+```yaml
+model: openai-codex/gpt-6.3-astra
+thinking: persistent
+```
+
+The child turns the mode on before its first request. If activation fails, it reports the error to the parent and exits. Switching away from Astra turns the mode off, so finish or stop the turn before switching.
+
+PIS rejects `thinking: persistent` for agents with `profile: conversation` or `cli: claude`. If you restrict the child's tools, include `sleep` so it can wait for long-running work.
 
 ---
 
@@ -379,7 +392,7 @@ Use YAML scalar values for the fields below. Null values, arrays, and mappings p
 | `name` | scalar | Canonical invocation name; defaults to the filename stem |
 | `description` | string  | Shown in `subagents_list` output                                                                                                                                                                                                                                            |
 | `model`       | string  | Default model (e.g. `anthropic/claude-sonnet-4-6`)                                                                                                                                                                                                                          |
-| `thinking`    | string  | Explicit thinking level, including `off`; passed through `--thinking` so it overrides a model suffix |
+| `thinking`    | string  | Explicit thinking level, including `off`; passed through `--thinking` so it overrides a model suffix. Use [`persistent`](#persistent-mode-on-codex-astra) with `openai-codex/gpt-6.3-astra` |
 | `system-prompt` | string | `append` adds the definition body to the system prompt; `replace` replaces the default preamble. Context files and appendices are separate resources. |
 | `profile` | string | `conversation` runs a fresh, tool-free Pi session with only the supplied role instructions and input |
 | `tools` | string | Comma-separated list of allowed tools for Pi-backed sessions. PIS adds `caller_ping` and `subagent_done`. |
