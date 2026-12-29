@@ -486,6 +486,66 @@ describe("Fresh Pi completion policy", () => {
     }
   });
 
+  it("multiline display names cannot inject executable lines into launch or resume scripts", async (t) => {
+    const runtime = lifecycleRuntime();
+    t.after(() => runtime.event("session_shutdown", "quit"));
+    process.env.ORCA_TEST_SCENARIO = "waiting";
+    process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "0";
+    const agentDir = join(runtime.root, "config");
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    mkdirSync(join(agentDir, "extensions"), { recursive: true });
+    mkdirSync(join(agentDir, "agents"), { recursive: true });
+    symlinkSync(join(import.meta.dirname, "fixtures", "launch-audit-provider.ts"), join(agentDir, "extensions/provider.ts"));
+    writeFileSync(join(agentDir, "agents", "claude-script.md"), "---\nextension: pi-interactive-subagents\ncli: claude\n---\nReturn ok.\n");
+    const stubBin = join(runtime.root, "bin");
+    mkdirSync(stubBin, { recursive: true });
+    writeFileSync(join(stubBin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await runtime.event("session_start", "startup");
+
+    const hostileName = "Review\ntouch injected-lf\r\ntouch injected-crlf\rtouch injected-cr";
+    const assertSafePreamble = (scriptPath: string, expectedCommentLines: number) => {
+      const text = readFileSync(scriptPath, "utf8");
+      const preamble = text.split("\nrun_dir=")[0];
+      assert.doesNotMatch(preamble, /\r/);
+      const lines = preamble.split("\n").filter((entry) => entry.length > 0);
+      assert.equal(lines[0], "#!/bin/bash");
+      const comments = lines.slice(1);
+      assert.equal(comments.length, expectedCommentLines, `unexpected preamble lines: ${JSON.stringify(comments)}`);
+      for (const line of comments) {
+        assert.ok(line.startsWith("# "), `expected comment line in preamble: ${JSON.stringify(line)}`);
+      }
+    };
+
+    const piLaunch = await runtime.execute("subagent", {
+      name: hostileName, task: "Check launch", model: "launch-audit/snapshot", cwd: runtime.root, autoExit: true,
+    });
+    const piPaths = Value.Decode(Type.Object({ launchScriptFile: Type.String(), sessionFile: Type.String() }), piLaunch.details);
+    assertSafePreamble(piPaths.launchScriptFile, 4);
+    runPrivateScript(piPaths.launchScriptFile, runtime.root, agentDir);
+
+    const claudeLaunch = await runtime.execute("subagent", {
+      name: hostileName, agent: "claude-script", task: "Check claude", cwd: runtime.root,
+    });
+    const claudePaths = Value.Decode(Type.Object({ launchScriptFile: Type.String() }), claudeLaunch.details);
+    assertSafePreamble(claudePaths.launchScriptFile, 3);
+    execFileSync("bash", [claudePaths.launchScriptFile], {
+      cwd: runtime.root,
+      env: { ...process.env, PATH: `${stubBin}:${process.env.PATH ?? ""}`, BASH_ENV: "" },
+    });
+
+    completeChild(piPaths.sessionFile);
+    const resumed = await runtime.execute("subagent_resume", {
+      sessionPath: piPaths.sessionFile, name: hostileName, message: "Check resume",
+    });
+    const resumePaths = Value.Decode(Type.Object({ launchScriptFile: Type.String() }), resumed.details);
+    assertSafePreamble(resumePaths.launchScriptFile, 5);
+    runPrivateScript(resumePaths.launchScriptFile, runtime.root, agentDir);
+
+    for (const marker of ["injected-lf", "injected-crlf", "injected-cr"]) {
+      assert.equal(existsSync(join(runtime.root, marker)), false);
+    }
+  });
+
   it("applies per-call exit policy before definition defaults and keeps status notifications independent", async (t) => {
     const runtime = lifecycleRuntime();
     t.after(() => runtime.event("session_shutdown", "quit"));

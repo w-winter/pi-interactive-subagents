@@ -2,7 +2,8 @@ import { decodeRun } from "../pi-extension/subagents/run-records.ts";
 import { findLatestAssistantError } from "../pi-extension/subagents/session.ts";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,7 @@ import {
 
 import {
   shellEscape,
+  writeCommandScript,
   isCmuxAvailable,
   isWezTermAvailable,
   parseCmuxFocusedSnapshot,
@@ -1960,6 +1962,41 @@ describe("mux.ts", () => {
       assert.ok(escaped.endsWith("'"));
       // Inside single quotes, everything is literal
       assert.ok(escaped.includes("$world"));
+    });
+  });
+
+  describe("writeCommandScript", () => {
+    it("keeps multiline script preambles commented so Bash cannot execute injected lines", () => {
+      withTempDir((dir) => {
+        const marker = join(dir, "injected");
+        const scriptPath = join(dir, "launch.sh");
+        writeCommandScript("echo ok", {
+          scriptPath,
+          scriptPreamble: [
+            "# Header",
+            `touch ${shellEscape(marker)}`,
+            `# CRLF\r\ntouch ${shellEscape(marker + "-crlf")}`,
+            `# CR\rtouch ${shellEscape(marker + "-cr")}`,
+            "",
+            "# Footer",
+          ].join("\n"),
+        });
+
+        const content = readFileSync(scriptPath, "utf8");
+        assert.doesNotMatch(content, /\r/);
+        const lines = content.trimEnd().split("\n");
+        assert.equal(lines[0], "#!/bin/bash");
+        assert.equal(lines[lines.length - 1], "echo ok");
+        for (const line of lines.slice(1, -1)) {
+          assert.ok(line.startsWith("#"), `expected preamble line to be a comment: ${JSON.stringify(line)}`);
+        }
+
+        const stdout = execFileSync("bash", [scriptPath], { encoding: "utf8" });
+        assert.equal(stdout, "ok\n");
+        assert.equal(existsSync(marker), false);
+        assert.equal(existsSync(marker + "-crlf"), false);
+        assert.equal(existsSync(marker + "-cr"), false);
+      });
     });
   });
 

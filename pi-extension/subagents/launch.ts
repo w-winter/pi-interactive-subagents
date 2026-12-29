@@ -361,6 +361,10 @@ function scriptName(name: string, id: string) {
   return (slug || "subagent") + "-" + id + ".sh";
 }
 
+function scriptComment(text: string): string {
+  return "# " + text.replace(/\r\n|[\r\n]/g, "\\n");
+}
+
 function claudeCommand(params: Static<typeof SubagentParams>, selection: ReturnType<typeof resolveLaunch>, id: string, runDir: string) {
   const { effectiveModel, targetCwdForSession: cwd, agentDefs } = selection;
   const managedContext = JSON.stringify({ cli: "claude", runDir });
@@ -473,9 +477,9 @@ async function launchSubagent(
       writeCommandScript(command, {
         scriptPath: launchScriptFile,
         scriptPreamble: [
-          `# Claude Code subagent launch script for ${params.name}`,
-          `# Generated: ${new Date().toISOString()}`,
-          `# Surface: ${surface}`,
+          scriptComment(`Claude Code subagent launch script for ${params.name}`),
+          scriptComment(`Generated: ${new Date().toISOString()}`),
+          scriptComment(`Surface: ${surface}`),
         ].join("\n"),
       });
       const running = trackRun(decodeRun({ ...record, launch: { kind: "claude" } }), control);
@@ -534,10 +538,10 @@ async function launchSubagent(
     writeCommandScript(command, {
       scriptPath: launchScriptFile,
       scriptPreamble: [
-        `# Subagent launch script for ${params.name}`,
-        `# Generated: ${new Date().toISOString()}`,
-        `# Session: ${subagentSessionFile}`,
-        `# Surface: ${surface}`,
+        scriptComment(`Subagent launch script for ${params.name}`),
+        scriptComment(`Generated: ${new Date().toISOString()}`),
+        scriptComment(`Session: ${subagentSessionFile}`),
+        scriptComment(`Surface: ${surface}`),
       ].join("\n"),
     });
 
@@ -886,11 +890,11 @@ export function registerLaunchTools(pi: ExtensionAPI, options: {
         writeCommandScript(command, {
           scriptPath: launchScriptFile,
           scriptPreamble: [
-            `# Subagent resume script for ${name}`,
-            `# Generated: ${new Date().toISOString()}`,
-            `# Session: ${sessionPath}`,
-            `# Surface: ${surface}`,
-            ...(resumeMsgFile ? [`# Resume message file: ${resumeMsgFile}`] : []),
+            scriptComment(`Subagent resume script for ${name}`),
+            scriptComment(`Generated: ${new Date().toISOString()}`),
+            scriptComment(`Session: ${sessionPath}`),
+            scriptComment(`Surface: ${surface}`),
+            ...(resumeMsgFile ? [scriptComment(`Resume message file: ${resumeMsgFile}`)] : []),
           ].join("\n"),
         });
 

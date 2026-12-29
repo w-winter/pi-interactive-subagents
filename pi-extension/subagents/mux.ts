@@ -1087,6 +1087,11 @@ export function sendEscape(surface: string): void {
   zellijActionSync(["write", "27"], surface);
 }
 
+function commentPreambleLine(line: string): string {
+  if (line.startsWith("#")) return line;
+  return line ? `# ${line}` : "#";
+}
+
 /** Write a retained Bash script and return its path; dispatch belongs to the caller. */
 export function writeCommandScript(
   command: string,
@@ -1102,8 +1107,9 @@ export function writeCommandScript(
   mkdirSync(dirname(scriptPath), { recursive: true });
 
   const scriptParts = ["#!/bin/bash"];
-  if (options?.scriptPreamble) {
-    scriptParts.push(options.scriptPreamble.trimEnd());
+  const trimmedPreamble = options?.scriptPreamble?.replace(/\r\n?/g, "\n").trimEnd();
+  if (trimmedPreamble) {
+    scriptParts.push(...trimmedPreamble.split("\n").map(commentPreambleLine));
   }
   scriptParts.push(command);
 
