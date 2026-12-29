@@ -455,6 +455,37 @@ function fileTree(root: string): string[] {
 }
 
 describe("Fresh Pi completion policy", () => {
+  it("same-name launches in one second deliver each task to its own child", async (t) => {
+    const runtime = lifecycleRuntime();
+    t.after(() => runtime.event("session_shutdown", "quit"));
+    process.env.ORCA_TEST_SCENARIO = "waiting";
+    process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "0";
+    const agentDir = join(runtime.root, "config");
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    mkdirSync(join(agentDir, "extensions"), { recursive: true });
+    symlinkSync(join(import.meta.dirname, "fixtures", "launch-audit-provider.ts"), join(agentDir, "extensions/provider.ts"));
+    await runtime.event("session_start", "startup");
+
+    // Delay both reads until the second launch has written its prompt.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const children = [];
+    for (const task of ["Check the import", "Check the export"]) {
+      const result = await runtime.execute("subagent", {
+        name: "Review", task, model: "launch-audit/snapshot", cwd: runtime.root, autoExit: true,
+      });
+      const paths = Value.Decode(Type.Object({ launchScriptFile: Type.String(), sessionFile: Type.String() }), result.details);
+      children.push({ ...paths, task });
+    }
+    t.mock.timers.reset();
+
+    for (const child of children) {
+      runPrivateScript(child.launchScriptFile, runtime.root, agentDir);
+      const prompt = SessionManager.open(child.sessionFile).getBranch().find(entry => entry.type === "message" && entry.message.role === "user");
+      assert.ok(prompt && prompt.type === "message" && prompt.message.role === "user");
+      assert.ok(JSON.stringify(prompt.message.content).includes(child.task), "expected " + child.task);
+    }
+  });
+
   it("applies per-call exit policy before definition defaults and keeps status notifications independent", async (t) => {
     const runtime = lifecycleRuntime();
     t.after(() => runtime.event("session_shutdown", "quit"));

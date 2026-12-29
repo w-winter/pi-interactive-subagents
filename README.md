@@ -209,6 +209,7 @@ subagent({ name: "Designer", agent: "game-designer", cwd: "agents/game-designer"
 | `name` | string | required | Display name shown in the widget and pane title |
 | `task` | string | required | Task prompt for the subagent |
 | `inputFiles` | string[] | omitted | Absolute file paths attached to the initial prompt through Pi's `@file` handling |
+| `parentEntryIds` | string[] | omitted | [Quote selected messages](#sharing-selected-parent-messages) from the caller's active branch |
 | `agent` | string | omitted | Exact canonical name of an installed marked definition. Omit for a bare launch. |
 | `fork` | boolean | `false` | Force full-context fork mode for this spawn, overriding any `session-mode` frontmatter |
 | `autoExit` | boolean | derived | Pi-backed sessions only. Overrides the definition's `auto-exit` (defaults to `false` for bare launches). Set `true` to exit and deliver the result after Pi settles. |
@@ -219,6 +220,25 @@ subagent({ name: "Designer", agent: "game-designer", cwd: "agents/game-designer"
 | `skills` | string | omitted | Comma-separated skill names |
 | `tools` | string | omitted | Comma-separated tool names |
 | `cwd` | string | omitted | Working directory for the subagent (see [Role folders](#role-folders)) |
+
+### Sharing selected parent messages
+
+Pass `parentEntryIds` to quote specific messages from the calling session in the child's prompt instead of forking the full conversation. When a decision depends on an earlier exchange, attach both entry IDs:
+
+```typescript
+subagent({
+  name: "Review",
+  task: "Check the staged changes against the approved option.",
+  parentEntryIds: ["a1b2c3d4", "e5f6a7b8"],
+  autoExit: true,
+});
+```
+
+Each ID is an entry `id` from the calling [Pi session file](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/session-format.md). `subagent` accepts `parentEntryIds` for `standalone` and `lineage-only` Pi sessions, including conversation profiles, and rejects it on full forks and `cli: claude` launches.
+
+The extension quotes each selected message once in branch order with its role and entry ID, under a header recording the caller's session path and latest entry as `sessionPath` and `atEntryId`. If unselected user messages follow the first quote, the header notes how many were left out.
+
+You can quote user, assistant, tool-result, and custom messages, including pre-compaction entries, using the active branch's latest context edits. Quotes include text and tool calls but omit thinking and images. Skill invocations appear as `/skill:name` with their arguments, while other prompt templates appear as expanded text. If an ID is missing, off-branch, removed by a context edit, or not a message with text, the call fails before a pane opens.
 
 ### Automatic completion
 
@@ -295,6 +315,7 @@ Only Pi-backed subagents support `subagent_interrupt`. Calling it on a Claude-ba
 - `sessionPath` (required): path to the child session `.jsonl` file.
 - `name` (optional): display name for the resumed pane, defaulting to `Resume`.
 - `message` (optional): follow-up prompt to send after resuming.
+- `parentEntryIds` (optional): [quote selected messages](#sharing-selected-parent-messages) from the calling session with the caller's current `atEntryId`. Quoted messages arrive as historical evidence, so include `message` when giving new instructions.
 - `autoExit` (optional): whether the resumed session exits automatically after its next response. Defaults to `true` for autonomous follow-up work. Pass `false` when resuming for an interactive handoff.
 
 Results come from the session's selected conversation branch. For resumed children, the returned answer must have been added after resume. If the selected branch has no new answer, the parent receives the exit status instead.
@@ -405,7 +426,7 @@ Discovery resolves precedence before visibility filtering. If a hidden project a
 
 Use `lineage-only` when you want `parentSession` linkage for session discovery or on-demand parent lookup with a blank initial context. In `lineage-only` and `fork` modes, Pi-backed children other than `profile: conversation` agents receive the parent entry ID at delegation in their system prompt. Reloading or resuming the child preserves that original ID.
 
-With [Session Ask](https://www.npmjs.com/package/pi-session-ask) installed, the child can pass the parent session path from Session Ask's fork hint or `session_lineage` as `sessionPath` and the delegation ID as `atEntryId`. For example, `session_intent({ sessionPath, atEntryId })` reads user messages through delegation even if the parent has since added turns or switched branches. Because `profile: conversation` agents run without tools (see [Conversation profile](#conversation-profile)), pass any needed context in `task` or `inputFiles`.
+With [Session Ask](https://www.npmjs.com/package/pi-session-ask) installed, the child can pass the parent session path from Session Ask's fork hint or `session_lineage` as `sessionPath` and the delegation ID as `atEntryId`. For example, `session_intent({ sessionPath, atEntryId })` reads user messages through delegation even if the parent has since added turns or switched branches. Because `profile: conversation` agents run without tools (see [Conversation profile](#conversation-profile)), supply the context they need in `task`, `inputFiles`, or `parentEntryIds`.
 
 Passing `fork: true` on a `subagent` call overrides `session-mode` to `fork` for that spawn. The optional `iterate.md` template uses this override.
 
