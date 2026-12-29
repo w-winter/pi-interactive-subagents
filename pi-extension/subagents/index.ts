@@ -599,18 +599,6 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       },
 
       renderResult(result, _opts, theme) {
-        const details = result.details as any;
-        if (details?.status === "interrupt_requested") {
-          return new Text(
-            theme.fg("accent", "▸") +
-              " " +
-              theme.fg("toolTitle", theme.bold(details.name ?? details.id ?? "subagent")) +
-              theme.fg("dim", " — interrupt requested"),
-            0,
-            0,
-          );
-        }
-
         const text = typeof result.content[0]?.text === "string" ? result.content[0].text : "";
         return new Text(theme.fg("dim", text), 0, 0);
       },
@@ -871,4 +859,3 @@ export default function subagentsExtension(pi: ExtensionAPI) {
   });
 
 }
-// test

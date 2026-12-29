@@ -1,6 +1,6 @@
 import { execSync, execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as orca from "./orca.ts";
@@ -202,14 +202,6 @@ function zellijActionSync(args: string[], surface?: string): string {
     encoding: "utf8",
     env: zellijEnv(surface),
   });
-}
-
-async function zellijActionAsync(args: string[], surface?: string): Promise<string> {
-  const { stdout } = await execFileAsync("zellij", zellijActionArgs(args, surface), {
-    encoding: "utf8",
-    env: zellijEnv(surface),
-  });
-  return stdout;
 }
 
 /** Tracked subagent pane for cmux — reused across subagent launches. */
